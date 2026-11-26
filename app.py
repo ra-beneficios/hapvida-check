@@ -758,6 +758,27 @@ def mov_corrigir_nascimento(p: CorrigirNascimento):
         raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
 
 
+class CorrigirDados(BaseModel):
+    contrato: str
+    pedido: str
+    cpf: str
+    certificado: dict                  # {nome, nascimento dd/mm/aaaa, mae} do cadastro certificado da Hapvida
+    executar: bool = False
+
+
+@app.post("/mov/corrigir-dados")
+def mov_corrigir_dados(p: CorrigirDados):
+    """26/11/2026 (André, pendência 346 "Divergências de dados cadastrais"): troca no pedido Pendente o nome, o
+    nascimento e a mãe pelo cadastro certificado da Hapvida e devolve à validação. Quem chama segura a vez no portal."""
+    import pedido_pendencia
+    try:
+        r = pedido_pendencia.corrigir_dados(p.contrato.strip().upper(), p.pedido, p.cpf, p.certificado, p.executar)
+        r.pop("payload", None)
+        return r
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
+
+
 class PerguntasDeclaracao(BaseModel):
     contrato: str
     cpf_titular: str

@@ -112,8 +112,9 @@ def _dependente(dep: dict, holder_code: str, holder_name: str, dental_company: s
     }
 
 
-def montar(deps: dict, holder: dict, cpf: str, nascimento: str, quem: dict) -> dict:
-    """Payload do PUT dependents/pendencies com a data de nascimento de `cpf` trocada."""
+def montar(deps: dict, holder: dict, cpf: str, nascimento: str | None, quem: dict, nome: str | None = None,
+           mae: str | None = None) -> dict:
+    """Payload do PUT dependents/pendencies com a data de nascimento (e, 26/11, o nome e a mãe) de `cpf` trocados."""
     hc, hn = str(deps.get("holderCode") or ""), deps.get("holderName") or ""
     h = holder.get("holder") or holder
     dental_company = ((h.get("plan") or {}).get("dentalPlan") or {}).get("dentalCompanyCode") or deps.get("dentalCompanyCode")
@@ -121,7 +122,8 @@ def montar(deps: dict, holder: dict, cpf: str, nascimento: str, quem: dict) -> d
     for d in deps.get("dependents") or []:
         alvo = re.sub(r"\D", "", str(d.get("document") or "")).zfill(11) == cpf
         if alvo:
-            d = dict(d, birthDate=_data_iso(nascimento))
+            d = dict(d, **({"birthDate": _data_iso(nascimento)} if nascimento else {}),
+                     **({"name": nome} if nome else {}), **({"mothersName": mae} if mae else {}))
             achou = True
         itens.append(_dependente(d, hc, hn, dental_company, UPDATED if alvo else NOT_CHANGED))
     if not achou:
@@ -136,9 +138,12 @@ def montar(deps: dict, holder: dict, cpf: str, nascimento: str, quem: dict) -> d
     return _limpo(corpo)
 
 
-def montar_titular(dados: dict, contrato: str, nascimento: str, inicio: dict, quem: dict) -> dict:
+def montar_titular(dados: dict, contrato: str, nascimento: str | None, inicio: dict, quem: dict, nome: str | None = None,
+                   mae: str | None = None) -> dict:
     """Payload do PUT pendencies (titular), como o formulário do titular da tela monta."""
-    h = dados.get("holder") or {}
+    h = dict(dados.get("holder") or {})
+    h.update({**({"name": nome} if nome else {}), **({"mothersName": mae} if mae else {})})
+    nascimento = nascimento or _ddmmaaaa(h.get("birthDate"))
     pw, plano, end = h.get("payWaitingPeriod") or {}, h.get("plan") or {}, h.get("address") or {}
     dental, contato, cons = plano.get("dentalPlan") or {}, h.get("contact") or {}, h.get("consigned") or {}
     reemb, ident = h.get("reimbursement") or {}, h.get("identityCard") or {}
@@ -273,6 +278,93 @@ def corrigir_nascimento(contrato: str, pedido: str, cpf: str, nascimento: str | 
         v2 = (de_novo.get("holder") or {}) if titular else next((d for d in de_novo.get("dependents") or [] if doc(d) == cpf), {})
         res["depois"] = _ddmmaaaa(v2.get("birthDate"))
         res["ok"] = res["depois"] == nova
+        if res["ok"] and enviar:
+            page.request.get(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
+            f = page.request.post(f"{LS}/{pedido}/finish-typing", headers=h, timeout=120000)
+            res["enviado"] = f.status < 300
+            fim = time.time() + 120
+            st = {}
+            while time.time() < fim:
+                time.sleep(15)
+                st = (page.request.get(f"{LS}/{pedido}/status", headers=h).json().get("content") or {}).get("status") or {}
+                if str(st.get("code")) not in ("1", "22"):
+                    break
+            res["situacao"] = st.get("description")
+            res["situacao_codigo"] = str(st.get("code") or "")
+        return res
+
+
+def _norm(v) -> str:
+    import unicodedata
+    v = unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"\s+", " ", v).strip()
+
+
+def corrigir_dados(contrato: str, pedido: str, cpf: str, certificado: dict, executar: bool = False, enviar: bool = True) -> dict:
+    """26/11/2026 (André: "qualquer informação certificada na Hapvida, se diferente na planilha, vale a da Hapvida";
+    MOV-70 l.36/47/131/150/155 — pendência 346 "Divergências de dados cadastrais"): troca no pedido Pendente o nome, o
+    nascimento e a mãe que diferem do cadastro certificado da Hapvida (`certificado` = {nome, nascimento dd/mm/aaaa, mae})
+    e devolve à validação. Nada diferente = `sem_fonte` (o documento é o caminho)."""
+    cpf = re.sub(r"\D", "", cpf).zfill(11)
+    with coleta_portal.sessao(contrato) as (page, h):
+        def get(url):
+            r = page.request.get(url, headers=h, timeout=90000)
+            if not r.ok:
+                raise RuntimeError(f"Hapvida respondeu {r.status} em {url.rsplit('/', 2)[-2:]}: {r.text()[:200]}")
+            return r.json().get("content") or {}
+
+        def doc(x):
+            return re.sub(r"\D", "", str(x.get("document") or "")).zfill(11)
+
+        def vida_de(holder, deps):
+            if doc(holder.get("holder") or {}) == cpf:
+                return holder.get("holder") or {}
+            return next((d for d in (deps or {}).get("dependents") or [] if doc(d) == cpf), None)
+        holder = get(f"{LS}/{pedido}")
+        titular = doc(holder.get("holder") or {}) == cpf
+        deps = {} if titular else get(f"{LS}/{pedido}/dependents")
+        vida = vida_de(holder, deps)
+        if not vida:
+            raise ValueError(f"CPF {cpf} não está no pedido {pedido}")
+        status = str((holder.get("movementStatus") or {}).get("code") or deps.get("holderMovementStatusCode") or "")
+        antes = {"nome": vida.get("name") or "", "nascimento": _ddmmaaaa(vida.get("birthDate")), "mae": vida.get("mothersName") or ""}
+        novo = {}
+        for k in ("nome", "nascimento", "mae"):
+            v = (certificado or {}).get(k)
+            if k == "nascimento":
+                if v and re.fullmatch(r"\d{2}/\d{2}/\d{4}", v) and v != antes[k]:
+                    novo[k] = v
+            elif v and _norm(v) != _norm(antes[k]):
+                novo[k] = _norm(v)
+        res = {"pedido": pedido, "cpf": cpf, "titular": titular, "status": status, "antes": antes, "novo": novo}
+        if not novo:
+            res["sem_fonte"] = True
+            return res
+        if titular:
+            inicio = get(f"{API}/movements/forms/partner-company/{contrato}/plan-start-date/control-number/{pedido}/pending-issues")
+            corpo = montar_titular(holder, contrato, novo.get("nascimento"), inicio, _quem(page), novo.get("nome"), novo.get("mae"))
+            url = f"{LS}/{pedido}/pendencies"
+        else:
+            corpo = montar(deps, holder, cpf, novo.get("nascimento"), _quem(page), novo.get("nome"), novo.get("mae"))
+            url = f"{LS}/{pedido}/dependents/pendencies"
+        res["payload"] = corpo
+        if not executar:
+            return res
+        if status != "1":
+            raise RuntimeError(f"pedido {pedido} não está Pendente (situação {status})")
+        page.request.get(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
+        try:
+            r = page.request.put(url, headers={**h, "content-type": "application/json"}, data=json.dumps(corpo), timeout=120000)
+            res["http"], res["resposta"] = r.status, r.text()[:800]
+        finally:
+            page.request.delete(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
+        if res["http"] >= 300:
+            res["ok"] = False
+            return res
+        v2 = vida_de(get(f"{LS}/{pedido}"), None if titular else get(f"{LS}/{pedido}/dependents")) or {}
+        depois = {"nome": v2.get("name") or "", "nascimento": _ddmmaaaa(v2.get("birthDate")), "mae": v2.get("mothersName") or ""}
+        res["depois"] = depois
+        res["ok"] = all(_norm(depois[k]) == _norm(v) for k, v in novo.items())
         if res["ok"] and enviar:
             page.request.get(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
             f = page.request.post(f"{LS}/{pedido}/finish-typing", headers=h, timeout=120000)
