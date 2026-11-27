@@ -382,9 +382,9 @@ def main():
     # empresas_contato_email.xlsx deixou de ser fonte (era copiada por cima do banco antes de cada envio).
     conn = psycopg2.connect(dbname="lifetools")
     grupos, st = montar_grupos(conn, comp)
-    if args.get("codigos"):  # envio avulso de um grupo so' (ex: --codigos=AT2BC)
-        so = set(args["codigos"].upper().split(","))
-        grupos = [g for g in grupos if so & set(g["chave"].split("+"))]
+    # envio avulso de um grupo so' (ex: --codigos=AT2BC). Os outros grupos sao conferidos mas nunca enviados: o
+    # Relatorio de Envios do avulso traz as pendencias do mes inteiro (André 27/11/2026, envio da M&G sem pendencias).
+    so = set(args["codigos"].upper().split(",")) if args.get("codigos") else set()
     token, enviados_rodada, bloqueados, venc_ref = None, [], [], None
     for g in grupos:
         if frozenset(g["chave"].split("+")) in ja:
@@ -410,6 +410,8 @@ def main():
                                "codigos": g["chave"], "faltas": faltas, "prontos": len(anexos)})
             log(f"BLOQUEADO   {linha} | {'; '.join(faltas)}")
             continue
+        if so and not so & set(g["chave"].split("+")):
+            continue  # avulso: grupo completo que nao foi pedido fica para o envio dele
         if not enviar:
             log(f"OK (prévia) {linha} venc={venc}" + (f" | sem: {'; '.join(pendencias)}" if pendencias else ""))
             continue
