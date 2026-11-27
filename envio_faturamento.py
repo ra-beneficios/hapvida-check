@@ -75,6 +75,19 @@ _RE_FALTA_NF = re.compile(r": (NFE_|NF( \(|$))")
 _RE_FALTA_LIBERAVEL = re.compile(r"(NFE_|NF( \(|$)|RELATORIO_ANALITICO_|LISTA_ATIVOS_)")
 
 
+def _pend_cliente(pendencias):
+    """Pendência como o cliente vê: o CSV é só fonte e nunca vai ao cliente (André 27/11/2026)."""
+    return [p for p in pendencias if not re.search(r"\.csv\b", p, re.I)] or pendencias
+
+
+def _motivo_pend(pendencias):
+    """REGRA (André 27/11/2026): "NF não emitida até o dia 04" só quando o que falta é NF; o resto (grupo liberado
+    incompleto, ex. HC2/HC4 sem o relatório do Odonto) "segue em complemento". Travado em tests/teste_relatorio_pendencias.py."""
+    if all(_RE_FALTA_NF.search(p) for p in _pend_cliente(pendencias)):
+        return "nota fiscal não emitida até o dia 04"
+    return "ainda não disponível na Hapvida; segue em complemento"
+
+
 def _liberavel(faltas):
     return bool(faltas) and all(_RE_FALTA_LIBERAVEL.search(f) and "≠" not in f and "BOLETO_" not in f
                                 and "desconhecido" not in f for f in faltas)
@@ -308,11 +321,8 @@ def montar_relatorio(comp, enviados_rodada, bloqueados, venc_ref, ja_enviados=0)
         if r.get("pendencias"):
             # 27/11/2026 (André): o texto era sempre "NF não emitida até o dia 04" - errado para o grupo liberado
             # incompleto (HC2/HC4 sem o relatório do Odonto) - e mostrava o CSV, que nunca vai ao cliente.
-            pend = [p for p in r["pendencias"] if not re.search(r"\.csv\b", p, re.I)] or r["pendencias"]
-            so_nf = all(_RE_FALTA_NF.search(p) for p in pend)
-            motivo = "nota fiscal não emitida até o dia 04" if so_nf else "ainda não disponível na Hapvida; segue em complemento"
             arqs += ("<br><span style='color:#b00020'><b>Pendente:</b> "
-                     + html.escape("; ".join(pend)) + f" ({motivo})</span>")
+                     + html.escape("; ".join(_pend_cliente(r["pendencias"]))) + f" ({_motivo_pend(r['pendencias'])})</span>")
         linhas += (f"<tr><td {td}>{html.escape(r['cliente'])}</td><td {td}>{r['codigos'].replace('+', '<br>')}</td>"
                    f"<td {td}>{r['data_envio']}</td><td {td}>{len(r['arquivos'])} arquivos:<br>{arqs}</td>"
                    f"<td {td}>{'<br>'.join(html.escape(e) for e in r['emails'])}</td></tr>")
@@ -330,8 +340,8 @@ def montar_relatorio(comp, enviados_rodada, bloqueados, venc_ref, ja_enviados=0)
     pend_html = (f"<table style='border-collapse:collapse;width:100%'><thead><tr><th {th}>Cliente</th><th {th}>Código</th>"
                  f"<th {th}>Arquivos prontos</th><th {th}>Aguardando</th></tr></thead><tbody>{pend}</tbody></table>"
                  ) if pend else "<p style='font-size:13px'>Nenhum cliente pendente.</p>"
-    com_pend = "".join(f"<li><b>{html.escape(r['cliente'])}</b> ({r['codigos']}): {html.escape('; '.join(r['pendencias']))}</li>"
-                       for r in enviados_rodada if r.get("pendencias"))
+    com_pend = "".join(f"<li><b>{html.escape(r['cliente'])}</b> ({r['codigos']}): {html.escape('; '.join(_pend_cliente(r['pendencias'])))}"
+                       f" ({_motivo_pend(r['pendencias'])})</li>" for r in enviados_rodada if r.get("pendencias"))
     resumo = (f"<b>{len(enviados_rodada)}</b> enviado(s) nesta rodada · <b>{len(bloqueados)}</b> aguardando documento"
               + (f" · <b>{ja_enviados}</b> já enviado(s) em rodadas anteriores" if ja_enviados else ""))
     corpo = (f"<div style='font-family:sans-serif;color:#222'><h2 style='font-size:18px'>{titulo}</h2>"
@@ -339,9 +349,10 @@ def montar_relatorio(comp, enviados_rodada, bloqueados, venc_ref, ja_enviados=0)
              + (f", vencimento {venc_ref:%d/%m/%Y}" if venc_ref else "") + f"), rodada de {datetime.now():%d/%m/%Y %H:%M}. "
              "Cada e-mail só é enviado com todos os documentos completos (boleto e nota fiscal pareados, relatório "
              "analítico e lista de ativos); no envio final (dia 05), nota fiscal ainda não emitida não segura o envio "
-             f"e fica listada como pendência.</p><p style='font-size:13px'>{resumo}</p>"
+             "e fica listada como pendência. Grupo liberado para sair incompleto (ex.: HC 2 e HC 4 no dia 27) vai com o "
+             f"boleto e o que já saiu; o que falta fica em \"Enviados com pendência\" e segue em complemento.</p><p style='font-size:13px'>{resumo}</p>"
              f"<h3 {h3}>Enviados</h3>{enviados_html}"
-             + (f"<h3 {h3}>Enviados sem nota fiscal</h3><ul>{com_pend}</ul>" if com_pend else "")
+             + (f"<h3 {h3}>Enviados com pendência</h3><ul>{com_pend}</ul>" if com_pend else "")
              + f"<h3 {h3}>Não enviados — aguardando documento da Hapvida ou cadastro</h3>{pend_html}"
              "<p style='color:#666;font-size:12px;margin-top:16px'>Enviado por Cora - Assistente Digital - RA Benefícios</p></div>")
     return titulo, corpo
