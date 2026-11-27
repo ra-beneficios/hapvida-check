@@ -22,7 +22,7 @@ Pausar tudo: criar o arquivo _status/ENVIO_PAUSADO (qualquer conteudo).
 LINHA DE BASE (27/10/2026): formato do Relatorio de Envios (layout OUT26), zip unico e teto de 10MB sao
 travados por tests/teste_faturamento_linha_base.py - rodar antes de publicar; mudar so com o Andre.
 
-Uso: python3 envio_faturamento.py [--enviar] [--final] [--competencia=NOV26] [--codigos=AT2BC]
+Uso: python3 envio_faturamento.py [--enviar] [--final] [--competencia=NOV26] [--codigos=AT2BC] [--liberar=4DFEV,FHMWR]
 Sem --enviar e' so' previa (nada sai).
 """
 import base64
@@ -70,6 +70,14 @@ DESCR = [
 ]
 IGNORAR = ("BENEFICIARIOS_ATIVOS",)
 _RE_FALTA_NF = re.compile(r": (NFE_|NF( \(|$))")
+# Grupo liberado incompleto (André/Vinicios 27/11/2026: HC2 e HC4 saem no dia 27 com o que já tem). Só o que
+# falta de NF, relatório ou lista vira pendência; boleto, valor que não bate, e-mail ou tamanho continuam bloqueando.
+_RE_FALTA_LIBERAVEL = re.compile(r"(NFE_|NF( \(|$)|RELATORIO_ANALITICO_|LISTA_ATIVOS_)")
+
+
+def _liberavel(faltas):
+    return bool(faltas) and all(_RE_FALTA_LIBERAVEL.search(f) and "≠" not in f and "BOLETO_" not in f
+                                and "desconhecido" not in f for f in faltas)
 
 
 def log(msg):
@@ -360,6 +368,7 @@ def main():
     args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[1:] if "=" in a)
     comp = args.get("competencia") or fm.competencia_padrao(date.today())
     enviar, final = "--enviar" in sys.argv, "--final" in sys.argv
+    liberar = set(args.get("liberar", "").upper().replace("+", ",").split(",")) - {""}
     if enviar and os.path.exists(os.path.join(STATUS_DIR, "ENVIO_PAUSADO")):
         log("ENVIO_PAUSADO presente em _status/ - nada enviado.")
         return
@@ -393,6 +402,9 @@ def main():
             # Andre, 01/10/2026: NF que nao saiu ate' o dia 04 nao segura o
             # faturamento - vai no envio final e a pendencia sai no relatorio.
             pendencias, faltas = faltas, []
+        if liberar & set(g["chave"].split("+")) and _liberavel(faltas):
+            log(f"LIBERADO INCOMPLETO {g['chave']}: {'; '.join(faltas)}")
+            pendencias, faltas = pendencias + faltas, []
         if faltas:
             bloqueados.append({"cliente": g["cliente"] + (f" - {g['unidade']}" if g["unidade"] else ""),
                                "codigos": g["chave"], "faltas": faltas, "prontos": len(anexos)})
