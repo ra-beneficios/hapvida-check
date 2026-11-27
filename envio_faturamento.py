@@ -306,8 +306,13 @@ def montar_relatorio(comp, enviados_rodada, bloqueados, venc_ref, ja_enviados=0)
         if r.get("zip"):
             arqs = f"<i>(compactados em {html.escape(r['zip'])})</i><br>" + arqs
         if r.get("pendencias"):
+            # 27/11/2026 (André): o texto era sempre "NF não emitida até o dia 04" - errado para o grupo liberado
+            # incompleto (HC2/HC4 sem o relatório do Odonto) - e mostrava o CSV, que nunca vai ao cliente.
+            pend = [p for p in r["pendencias"] if not re.search(r"\.csv\b", p, re.I)] or r["pendencias"]
+            so_nf = all(_RE_FALTA_NF.search(p) for p in pend)
+            motivo = "nota fiscal não emitida até o dia 04" if so_nf else "ainda não disponível na Hapvida; segue em complemento"
             arqs += ("<br><span style='color:#b00020'><b>Pendente:</b> "
-                     + html.escape("; ".join(r["pendencias"])) + " (nota fiscal não emitida até o dia 04)</span>")
+                     + html.escape("; ".join(pend)) + f" ({motivo})</span>")
         linhas += (f"<tr><td {td}>{html.escape(r['cliente'])}</td><td {td}>{r['codigos'].replace('+', '<br>')}</td>"
                    f"<td {td}>{r['data_envio']}</td><td {td}>{len(r['arquivos'])} arquivos:<br>{arqs}</td>"
                    f"<td {td}>{'<br>'.join(html.escape(e) for e in r['emails'])}</td></tr>")
