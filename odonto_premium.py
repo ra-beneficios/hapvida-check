@@ -391,8 +391,10 @@ def _novos_dependentes(page, menu: str, f: dict, html: Path, alertas: list, codi
         r["erro"] = "titular não está na lista de ativos do Odonto Premium"
         return r
     r["codigo_titular"] = codigo
-    for d in f["deps"]:
-        if not page.query_selector("#pCpf") and not _ficha_dependente_de_ativo(page, menu, codigo):
+    for k, d in enumerate(f["deps"]):
+        # 28/11/2026 (MOV-73 Roberta/Murilo, MOV-17/43/71/72: 8 dependentes no titular errado): a ficha aberta da família
+        # ANTERIOR tem #pCpf e o dependente entrava no titular dela. O primeiro de cada família abre a ficha DESTE titular.
+        if (k == 0 or not page.query_selector("#pCpf")) and not _ficha_dependente_de_ativo(page, menu, codigo):
             r["erro"] = "a tela de Novos Dependentes não abriu a ficha"
             break
         r["deps"][d["cpf"]] = _dependente(page, d, html, alertas)
