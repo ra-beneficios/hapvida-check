@@ -251,7 +251,11 @@ def copart_pdf_para_linhas(caminho_pdf: str) -> dict:
             cols_usuario, espera_usuario = [x for x, _ in campos], True
             legado = primeiro.startswith("Cod.Usuario")
             continue
-        if espera_usuario:
+        # 28/11/2026 (Z8TUR DEZ26): beneficiario novo no topo da pagina, sem o cabecalho "Cod.Usuario" antes dele
+        novo_sem_cabecalho = (cols_usuario and re.fullmatch(r"[A-Z0-9]{5}\d{9}", primeiro)
+                              and not (usuario and primeiro == usuario[0])
+                              and not _RE_CP_DATA.match(textos[1] if len(textos) > 1 else ""))
+        if espera_usuario or novo_sem_cabecalho:
             espera_usuario = False
             vals = ["", "", "", ""]
             for x, t in campos:  # cada campo na coluna do cabecalho mais proxima
@@ -262,7 +266,8 @@ def copart_pdf_para_linhas(caminho_pdf: str) -> dict:
             continue
         if usuario and primeiro == usuario[0] and not _RE_CP_DATA.match(textos[1] if len(textos) > 1 else ""):
             continue  # Legado: beneficiario repetido no topo da pagina seguinte, sem o cabecalho
-        if len(textos) == 3 and re.fullmatch(r"\d{9,}", textos[0]) and _RE_CP_DATA.match(textos[1]) and _RE_CP_VALOR.match(textos[2]):
+        # 28/11/2026 (13TQN/YS5FT DEZ26): o numero da fatura passou a vir com letra no fim (30008677784P)
+        if len(textos) == 3 and re.fullmatch(r"\d{9,}[A-Z]?", textos[0]) and _RE_CP_DATA.match(textos[1]) and _RE_CP_VALOR.match(textos[2]):
             if fatura and fatura[0] != textos[0]:
                 raise ValueError(f"PDF com duas faturas ({fatura[0]} e {textos[0]})")
             fatura = tuple(textos)
