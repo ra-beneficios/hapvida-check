@@ -2,6 +2,12 @@
 
 Uma entrada por publicação (`infra/deploy/publicar_hapvida_check.sh` no lifetools). Reverter: `--reverter <tag anterior>`.
 
+## hc-2026.11.28-1 — 28/11/2026 — Premium no titular certo + copart DEZ26
+- Odonto Premium, tela Novos Dependentes: cada família abre a ficha do próprio titular. Numa rodada com 2+ famílias o dependente da 2ª entrava no titular da 1ª (5 ativos + 2 digitados no 2M2DX: MOV-17, 43, 71, 72, 73). Teste `teste_premium_novos_dependentes`.
+- `correcao_premium_titular.py`: os 5 foram pré-cancelados na família errada em 28/11; digita no titular certo quando o Legado tirar (Roberta/Murilo: pré-cancela quando processar). Estado em `/dados_motor/odonto_premium/2M2DX/correcao_titular.json`.
+- Copart pelo PDF: fatura com letra no número (13TQN/YS5FT DEZ26) e beneficiário no topo da página sem cabeçalho (Z8TUR DEZ26) — a trava da publicação parou nisso.
+- No lifetools (0650712 + 396d0db, dentro da imagem): pendência do Legado nunca vira pedido de documento da Cora; dependente que vira titular não sobe inclusão em dobro quando ela foi feita fora do MOV. A API (`movimentacoes.rodar`) ainda precisa ser recriada para usar isso.
+
 ## hc-2026.11.25-4 — 25/11/2026 — exclusão conferida no cadastro (Saúde + Odonto Premium)
 - André (25/11, MOV-61 l.7 Fabiano: tela "Excluída", Saúde com data e Odonto Premium sem nada): "a data tem que estar registrada no beneficiário na Hapvida. Não pode ser dedução"; "tem que cancelar no Saúde e no Odonto Premium".
 - `/mov/cadastro-contrato` com `saida: true` lê a ficha de cada beneficiário (`/beneficiaries/{carteirinha}`) e traz `saida` (cancellationAt) e `situacao`. Ficha que não responde = consulta falhou (não deduz).
