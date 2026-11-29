@@ -315,7 +315,8 @@ def _texto(html: str) -> str:
 
 
 def legado_situacao(cod: str) -> dict:
-    """-> {"ativos": [cpf], "pedidos": [{nome, cpf, status, pendencia, digitado}]}. SessaoLegado se o login recusar."""
+    """-> {"ativos": [cpf], "cartoes": {cpf: [carteirinha]}, "pedidos": [{nome, cpf, status, pendencia, digitado}]}.
+    SessaoLegado se o login recusar."""
     import odonto_premium
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -332,6 +333,13 @@ def legado_situacao(cod: str) -> dict:
         r.raise_for_status()
         telas[tela] = r.content.decode("latin-1")
     ativos = sorted({re.sub(r"\D", "", c) for c in re.findall(r"\d{3}\.\d{3}\.\d{3}-\d{2}", telas["Usuario"])})
+    # 28/11/2026 (André: "todo chamado encerrado deve finalizar com a vida e a carteirinha"): a carteirinha de cada CPF,
+    # pelo TEXTO da lista (no HTML o CPF e o código ficam em células separadas e a regex perdia os dependentes)
+    cartoes: dict[str, list[str]] = {}
+    for c, k in re.findall(r"(\d{3}\.\d{3}\.\d{3}-\d{2})\s+(?:\d+\s+)?([A-Z0-9]{5}\d{9})", _texto(telas["Usuario"])):
+        lista = cartoes.setdefault(re.sub(r"\D", "", c), [])
+        if k not in lista:
+            lista.append(k)
     pedidos = []
     tx = _texto(telas["Status"])
     for m in re.finditer(r"NOME:\s*(.+?)\s+CPF:\s*(\d+)\s+DT\. NASC:.*?DT\. DIG:\s*(\d{2}/\d{2}/\d{4})\s+STATUS:\s*(\d+)"
@@ -339,7 +347,7 @@ def legado_situacao(cod: str) -> dict:
         pend = re.search(r"PEND[ÊE]NCIA:\s*(.+?)(?:\s+NOME:|$)", m.group(5))
         pedidos.append({"nome": m.group(1).strip(), "cpf": m.group(2).zfill(11), "digitado": m.group(3),
                         "status": m.group(4), "pendencia": pend.group(1).strip() if pend else None})
-    return {"ativos": ativos, "pedidos": pedidos}
+    return {"ativos": ativos, "cartoes": cartoes, "pedidos": pedidos}
 
 
 # ── críticas dos arquivos (10/11/2026, André: "também não tem crítica de fora do portal?") ─────────────────────
