@@ -2,6 +2,15 @@
 
 Uma entrada por publicação (`infra/deploy/publicar_hapvida_check.sh` no lifetools). Reverter: `--reverter <tag anterior>`.
 
+## hc-2026.11.28-2 — 29/11/2026 — carteirinha de cada vida (Legado)
+- André (28/11): "No MOV, todo chamado encerrado deve finalizar com a vida e a carteirinha conferindo certeza que a vida foi incluída no Saúde e no Odonto."
+- `/mov/legado-situacao` devolve `cartoes` ({cpf: [carteirinha]}), lido do texto da lista de usuários ativos. No HTML, a regex perdia os dependentes.
+- No lifetools (075a7fb, a API ainda precisa ser publicada com `publicar_portal_mov.sh`):
+  - O Premium só vale na família do titular.
+  - O Odonto Puro vem do Full das 05h30, por `vidas/cartoes_hapvida.py` → `movimentacoes.cartao_hapvida` (027).
+  - O chamado não conclui sem carteirinha, e o concluído sem carteirinha reabre.
+  - A tela mostra "… · protocolo X - carteirinha Y".
+
 ## hc-2026.11.28-1 — 28/11/2026 — Premium no titular certo + copart DEZ26
 - Odonto Premium, tela Novos Dependentes: cada família abre a ficha do próprio titular. Numa rodada com 2+ famílias o dependente da 2ª entrava no titular da 1ª (5 ativos + 2 digitados no 2M2DX: MOV-17, 43, 71, 72, 73). Teste `teste_premium_novos_dependentes`.
 - `correcao_premium_titular.py`: os 5 foram pré-cancelados na família errada em 28/11; digita no titular certo quando o Legado tirar (Roberta/Murilo: pré-cancela quando processar). Estado em `/dados_motor/odonto_premium/2M2DX/correcao_titular.json`.
