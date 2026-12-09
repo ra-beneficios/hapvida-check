@@ -815,6 +815,35 @@ def mov_dependente_incluir(p: IncluirDependente):
         raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
 
 
+class DependenteTela(BaseModel):
+    contrato: str
+    cpf_titular: str
+    novo: dict
+    executar: bool = False
+
+
+@app.post("/mov/dependente/tela")
+def mov_dependente_tela(p: DependenteTela):
+    """09/12/2026 (motor novo, etapa 6 — roteiro 01 passo 6): dependente novo de titular ATIVO pela tela "Inclusão de
+    dependentes" (inclusao_tela.py, o caminho da Solange/Magnolia, feito à mão em 08/12). Quem chama segura a vez no
+    portal. Sem `executar`, só monta e confere. Uma tentativa: quem chama relê antes de repetir (um 500 pode ter dado
+    certo)."""
+    import re as _re
+    import inclusao_tela
+    contrato = p.contrato.strip().upper()
+    if not _re.fullmatch(r"[0-9A-Z]{5}", contrato):
+        raise HTTPException(status_code=400, detail="contrato inválido")
+    try:
+        r = inclusao_tela.incluir_dependente(contrato, p.cpf_titular, p.novo, p.executar)
+        r.pop("payload", None)
+        return r
+    except Exception as e:
+        # sem CPF no log nem na resposta (dev-senior 09/12, I5): a mensagem do conector pode trazer o do titular
+        msg = _re.sub(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}", "***", f"{type(e).__name__}: {e}")[:300]
+        print(f"[dependente/tela] {contrato}: {msg}")
+        raise HTTPException(status_code=502, detail=msg)
+
+
 class ConsultarCpfs(BaseModel):
     contrato: str
     cpfs: list[str]
