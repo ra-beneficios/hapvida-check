@@ -2,6 +2,11 @@
 
 Uma entrada por publicação (`infra/deploy/publicar_hapvida_check.sh` no lifetools). Reverter: `--reverter <tag anterior>`.
 
+## hc-2026.12.11-1 — 11/12/2026 — motivo real do Premium pendente + autorização
+- André (11/12, aprendizados da Warmroom): `/mov/legado-situacao` lê "Movimentações Pendentes" (pr_BaixaPedidoPendente) quando há pedido 1 sem motivo: 373/201/499/145 por vida, com o pedido (controle) e o início. Casa por nome + CPF da família, só com candidato único.
+- `/legado/autorizar`: autoriza o processamento de UM pedido, em nome de quem aprovou (o pós-vendas aprova cada caso na tela do motor novo).
+- compose: `init: true` (07/12) registrado.
+
 ## hc-2026.11.28-2 — 29/11/2026 — carteirinha de cada vida (Legado)
 - André (28/11): "No MOV, todo chamado encerrado deve finalizar com a vida e a carteirinha conferindo certeza que a vida foi incluída no Saúde e no Odonto."
 - `/mov/legado-situacao` devolve `cartoes` ({cpf: [carteirinha]}), lido do texto da lista de usuários ativos. No HTML, a regex perdia os dependentes.
