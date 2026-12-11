@@ -679,6 +679,28 @@ class CepsLegado(BaseModel):
     ceps: list[str]
 
 
+class LegadoAutorizar(BaseModel):
+    codigo: str
+    controle: str
+    inicio: str
+    nome: str
+    email: str
+    executar: bool = False
+
+
+@app.post("/legado/autorizar")
+def legado_autorizar(p: LegadoAutorizar):
+    """11/12/2026: autorizar o processamento de um pedido pendente do Odonto Premium (aprovado pelo pós-vendas, caso a
+    caso, na tela do motor novo). Sem executar: só confere que o pedido está nas pendências."""
+    import odonto_premium
+    try:
+        return odonto_premium.autorizar(_codigo_legado(p.codigo), p.controle, p.inicio, p.nome, p.email, p.executar)
+    except odonto_premium.SessaoLegado as e:
+        raise HTTPException(status_code=428, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
+
+
 @app.post("/legado/cep")
 def legado_cep(p: CepsLegado):
     """17/11/2026 (André, MOV-36): cidade e UF de cada CEP pela base da Hapvida (a que valida a ficha do Legado). Só

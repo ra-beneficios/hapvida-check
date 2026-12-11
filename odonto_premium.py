@@ -547,3 +547,54 @@ def pre_cancelar(cod: str, acoes: list[list], sessao: dict | None = None) -> dic
             _gravar(arq, res)
             b.close()
     return {a[1]: res.get(a[1]) for a in acoes if a[1] in res}
+
+
+def autorizar(cod: str, controle: str, inicio: str, nome: str, email: str, executar: bool = False) -> dict:
+    """11/12/2026 (André: "o motor prepara e o pós-vendas aprova cada caso"): "Autorizar processamento de beneficiários
+    pendentes de ativação" (pr_BaixaPedidoPendente) de UM pedido. A empresa autoriza; a Hapvida reanalisa e pode
+    devolver. Declaração em nome de quem aprovou (`nome`, `email`), início = o do pedido, aceita cobrança retroativa.
+    Mesmo caminho do caso Rafael (2M2DX, 10/12). Sem `executar`: só confere que o pedido está na tela."""
+    import pedidos_situacao
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True)
+        try:
+            pg = b.new_page()
+            dialogos = []
+            pg.on("dialog", lambda d: (dialogos.append(d.message), d.accept()))
+            menu = _login(pg, cod)
+            pg.goto(pedidos_situacao._url_pendentes(menu), timeout=60000)
+            pg.wait_for_load_state("networkidle")
+            caixa = f"#_{controle}"
+            if not pg.query_selector(caixa):
+                return {"ok": False, "fora_da_lista": True, "erro": f"o pedido {controle} não está mais nas pendências"}
+            if not executar:
+                return {"ok": True, "pronto": True, "controle": controle}
+            for i, marcada in pg.eval_on_selector_all("input[type=checkbox]", "els=>els.map(e=>[e.id,e.checked])"):
+                if marcada and i != f"_{controle}":                      # só este pedido
+                    pg.click(f"#{i}")
+                    pg.wait_for_timeout(1500)
+            if not pg.is_checked(caixa):
+                pg.click(caixa)
+                pg.wait_for_timeout(2500)
+            pg.click("input[value=Confirmar]")
+            pg.wait_for_load_state("networkidle")
+            pg.wait_for_timeout(3000)
+            data = pg.query_selector(f"input[name=pDataAdm1][value='{inicio}']")
+            if not data:
+                return {"ok": False, "erro": f"a data de início {inicio} não aparece na autorização", "dialogos": dialogos}
+            data.check()
+            pg.evaluate("()=>{try{pegaValor()}catch(e){}}")
+            pg.fill("input[name=pNome]", nome)
+            pg.fill("input[name=pEmail]", email)
+            pg.check("input[name=pDeclaracao]")
+            pg.click("input[type=submit][value=Confirmar]")
+            pg.wait_for_load_state("networkidle")
+            pg.wait_for_timeout(4000)
+            t = pedidos_situacao._texto(pg.content())
+            ok = "ANALISADAS" in t.upper()
+            i = t.upper().find("MOVIMENTA")
+            return {"ok": ok, "controle": controle, "resposta": t[max(i, 0):max(i, 0) + 400], "dialogos": dialogos,
+                    "erro": None if ok else "a Hapvida não confirmou a autorização"}
+        finally:
+            b.close()

@@ -347,7 +347,47 @@ def legado_situacao(cod: str) -> dict:
         pend = re.search(r"PEND[ÊE]NCIA:\s*(.+?)(?:\s+NOME:|$)", m.group(5))
         pedidos.append({"nome": m.group(1).strip(), "cpf": m.group(2).zfill(11), "digitado": m.group(3),
                         "status": m.group(4), "pendencia": pend.group(1).strip() if pend else None})
+    # 11/12/2026 (André, aprendizado da Warmroom): o pedido "1" (pendente) quase nunca traz o motivo na tela Status. O
+    # motivo real está em "Movimentações Pendentes" (pr_BaixaPedidoPendente): 373/201/499 = cadastro antigo divergente,
+    # 145 = preso à pendência de outra vida do mesmo pedido. Só leitura.
+    if any(p["status"] == "1" and not p["pendencia"] for p in pedidos):
+        try:
+            r = httpx.get(_url_pendentes(menu), timeout=180)
+            r.raise_for_status()
+            motivos = pendentes_legado(r.content.decode("latin-1"))
+        except Exception:                                   # noqa: BLE001 — sem a tela: fica como estava
+            motivos = {}
+        por_nome = {m["nome"]: m for m in motivos.values()}
+        for p in pedidos:
+            m = motivos.get(p["cpf"])
+            if not m or m["nome"] != p["nome"]:          # o CPF da tela Status pode não bater (zeros, cadastro antigo)
+                m = por_nome.get(p["nome"]) or m
+            if m and p["status"] == "1":
+                p.update(pendencia=p["pendencia"] or m["motivo"], controle=m["controle"], inicio=m["inicio"],
+                         titular_do_pedido=m["titular"])
     return {"ativos": ativos, "cartoes": cartoes, "pedidos": pedidos}
+
+
+def _url_pendentes(menu: str) -> str:
+    return re.sub(r"webNewCadastroUsuario\.\w+\?", "webNewCadastroUsuario.pr_BaixaPedidoPendente?pTpOperacao=1&", menu)
+
+
+def pendentes_legado(html: str) -> dict[str, dict]:
+    """Tela "Movimentações Pendentes" do Legado -> {cpf: {controle, titular (cpf), inicio, motivo, nome}}."""
+    out: dict[str, dict] = {}
+    for bloco in re.split(r'<input id="_(?=\d+" type="checkbox")', html)[1:]:
+        controle = re.match(r"\d+", bloco).group(0)
+        tx = _texto(bloco)
+        tit_cpf = None
+        for m in re.finditer(r"(TITULAR|DEPENDENTE):\s*(.+?)\s+(?:DATA INICIO|Data de in[íi]cio):\s*(\d{2}/\d{2}/\d{4})"
+                             r".*?CPF:\s*([\d.\-]+)(.*?)(?=(?:TITULAR|DEPENDENTE):|$)", tx):
+            cpf = re.sub(r"\D", "", m.group(4)).zfill(11)
+            if m.group(1) == "TITULAR":
+                tit_cpf = cpf
+            pend = re.search(r"PEND[ÊE]NCIA NA DOCUMENTA[ÇC][ÃA]O:\s*(.+?)(?:\s+Dependentes:|$)", m.group(5))
+            out[cpf] = {"controle": controle, "titular": tit_cpf, "inicio": m.group(3), "nome": m.group(2).strip(),
+                        "motivo": re.split(r"\s+Hapvida Institucional", pend.group(1))[0].strip() if pend else None}
+    return out
 
 
 # ── críticas dos arquivos (10/11/2026, André: "também não tem crítica de fora do portal?") ─────────────────────
