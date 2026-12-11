@@ -8,6 +8,9 @@ services:
     image: hapvida-check-hapvida-check:latest
     container_name: hapvida-check
     restart: unless-stopped
+    # 07/12/2026: uvicorn abre o Chromium (Playwright) e não recolhe os filhos; sem init, 8.092 zumbis
+    # encheram o limite de processos (03–07/12: base de vidas parada, MOV em 502). tini como PID 1 recolhe.
+    init: true
     # UID/GID do superadmin no host - sem isso, arquivos gravados no volume
     # do SharePoint (/opt/projeto_ra) saem root:root e o rclone bisync
     # (que roda como superadmin) pode nao conseguir mexer neles depois.
