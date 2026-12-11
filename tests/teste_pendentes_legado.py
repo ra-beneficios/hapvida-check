@@ -15,7 +15,7 @@ COM ESSE CPF, MAS COM DATA DE NASCIMENTO DIFERENTE<br></b></strong> Hapvida Inst
 
 class PendentesLegado(unittest.TestCase):
     def test_motivo_por_vida_e_pedido(self):
-        m = ps.pendentes_legado(HTML)
+        m = {x["cpf"]: x for x in ps.pendentes_legado(HTML)}
         self.assertEqual(m["11761203797"]["controle"], "70706293")
         self.assertTrue(m["11761203797"]["motivo"].startswith("145"))
         v = m["22222222222"]

@@ -356,12 +356,12 @@ def legado_situacao(cod: str) -> dict:
             r.raise_for_status()
             motivos = pendentes_legado(r.content.decode("latin-1"))
         except Exception:                                   # noqa: BLE001 — sem a tela: fica como estava
-            motivos = {}
-        por_nome = {m["nome"]: m for m in motivos.values()}
+            motivos = []
         for p in pedidos:
-            m = motivos.get(p["cpf"])
-            if not m or m["nome"] != p["nome"]:          # o CPF da tela Status pode não bater (zeros, cadastro antigo)
-                m = por_nome.get(p["nome"]) or m
+            # mesma pessoa: nome igual E o CPF da tela Status (o do titular, para o dependente) é o da vida ou o do
+            # titular do pedido; só com um candidato (homônimo não pega o pedido do outro: dev-senior 11/12)
+            cands = [m for m in motivos if m["nome"] == p["nome"] and p["cpf"] in (m["cpf"], m["titular"])]
+            m = cands[0] if len(cands) == 1 else None
             if m and p["status"] == "1":
                 p.update(pendencia=p["pendencia"] or m["motivo"], controle=m["controle"], inicio=m["inicio"],
                          titular_do_pedido=m["titular"])
@@ -372,9 +372,9 @@ def _url_pendentes(menu: str) -> str:
     return re.sub(r"webNewCadastroUsuario\.\w+\?", "webNewCadastroUsuario.pr_BaixaPedidoPendente?pTpOperacao=1&", menu)
 
 
-def pendentes_legado(html: str) -> dict[str, dict]:
-    """Tela "Movimentações Pendentes" do Legado -> {cpf: {controle, titular (cpf), inicio, motivo, nome}}."""
-    out: dict[str, dict] = {}
+def pendentes_legado(html: str) -> list[dict]:
+    """Tela "Movimentações Pendentes" do Legado -> [{cpf, controle, titular (cpf), inicio, motivo, nome}]."""
+    out: list[dict] = []
     for bloco in re.split(r'<input id="_(?=\d+" type="checkbox")', html)[1:]:
         controle = re.match(r"\d+", bloco).group(0)
         tx = _texto(bloco)
@@ -385,8 +385,8 @@ def pendentes_legado(html: str) -> dict[str, dict]:
             if m.group(1) == "TITULAR":
                 tit_cpf = cpf
             pend = re.search(r"PEND[ÊE]NCIA NA DOCUMENTA[ÇC][ÃA]O:\s*(.+?)(?:\s+Dependentes:|$)", m.group(5))
-            out[cpf] = {"controle": controle, "titular": tit_cpf, "inicio": m.group(3), "nome": m.group(2).strip(),
-                        "motivo": re.split(r"\s+Hapvida Institucional", pend.group(1))[0].strip() if pend else None}
+            out.append({"cpf": cpf, "controle": controle, "titular": tit_cpf, "inicio": m.group(3), "nome": m.group(2).strip(),
+                        "motivo": re.split(r"\s+Hapvida Institucional", pend.group(1))[0].strip() if pend else None})
     return out
 
 
