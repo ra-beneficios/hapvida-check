@@ -59,6 +59,9 @@ def _get(h: dict, url: str, **params) -> dict:
         r = httpx.get(url, headers=h, params=params or None, timeout=90)
         if r.is_success:
             return r.json().get("content") or {}
+        if r.status_code in (401, 403):                   # login guardado caiu: o próximo _sessao faz login de novo
+            _logins.clear()
+            break
     raise RuntimeError(f"Hapvida respondeu {r.status_code} em {url.rsplit('/', 2)[-2:]}: {r.text[:200]}")
 
 
