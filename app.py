@@ -757,6 +757,23 @@ def mov_cancelar_pedido(p: CancelarPedido):
         raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
 
 
+class CaixaMov(BaseModel):
+    desde: str                        # ISO 8601 UTC (ex.: 2026-12-14T00:00:00Z)
+    com_anexos: bool = True
+    limite: int = 100
+
+
+@app.post("/mov/caixa")
+def mov_caixa(p: CaixaMov):
+    """14/12/2026: o que chegou na caixa movimentacao@ (todas as pastas), só leitura. Quem trata é o motor (lifetools
+    inclusao/caixa.py). Não usa a conta Cora do portal: não pede a vez."""
+    import caixa_mov
+    try:
+        return {"mensagens": caixa_mov.mensagens(p.desde, p.com_anexos, max(1, min(p.limite, 200)))}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
+
+
 class ReenviarPedido(BaseModel):
     contrato: str
     pedido: str
