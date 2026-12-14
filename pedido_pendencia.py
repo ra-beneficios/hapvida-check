@@ -294,6 +294,58 @@ def corrigir_nascimento(contrato: str, pedido: str, cpf: str, nascimento: str | 
         return res
 
 
+def reenviar(contrato: str, pedido: str, executar: bool = False) -> dict:
+    """14/12 (André: exclusão imediata feita e a vida não entrou no contrato novo): o pedido de inclusão parado em
+    Pendente (1) só porque a vida ainda estava ativa na origem (320 / 141 / 156) volta à validação com o "Enviar" da
+    revisão (finish-typing), sem mudar dado. Só com o pedido Pendente; quem chama confere que a origem já saiu e segura
+    a vez. ok: True = saiu do Pendente (lido); False = não passou; None = não deu para saber (reler na próxima).
+    "executado" diz se o finish-typing foi de fato chamado (dev-senior 14/12)."""
+    with coleta_portal.sessao(contrato) as (page, h):
+        def status():
+            try:
+                r = page.request.get(f"{LS}/{pedido}/status", headers=h, timeout=90000)
+                st = (r.json().get("content") or {}).get("status") or {} if r.ok else {}
+            except Exception:                                   # noqa: BLE001 — HTML do Akamai, queda: não leu
+                return None, None
+            return (str(st.get("code")) if st.get("code") is not None else None), st.get("description")
+        cod, desc = status()
+        res = {"pedido": pedido, "antes": cod, "antes_descricao": desc, "executado": False}
+        if cod != "1":
+            res.update(ok=None if cod is None else False, motivo="não leu a situação do pedido" if cod is None
+                       else "o pedido não está Pendente: nada feito")
+            return res
+        if not executar:
+            res["ok"] = None
+            return res
+        page.request.get(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
+        passou = False
+        try:
+            f = page.request.post(f"{LS}/{pedido}/finish-typing", headers=h, timeout=120000)
+            res["executado"], res["http"] = True, f.status
+            passou = f.status < 300
+            if not passou:
+                res.update(ok=False, resposta=f.text()[:300])
+                return res
+        finally:
+            if not passou:                                      # não deixa o pedido preso para o pós-vendas
+                try:
+                    page.request.delete(f"{LS}/{pedido}/edition-lock", headers=h, timeout=60000)
+                except Exception:                               # noqa: BLE001
+                    pass
+        fim = time.time() + 150
+        while time.time() < fim:
+            time.sleep(15)
+            cod, desc = status()
+            if cod is not None and cod not in ("1", "21", "22"):
+                break
+        res.update(depois=cod, depois_descricao=desc)
+        if cod is None or cod in ("21", "22"):
+            res.update(ok=None, motivo="ainda processando (ou não leu): relê na próxima")
+        else:
+            res["ok"] = cod != "1"
+        return res
+
+
 def _norm(v) -> str:
     import unicodedata
     v = unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().upper()

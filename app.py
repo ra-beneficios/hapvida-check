@@ -757,6 +757,22 @@ def mov_cancelar_pedido(p: CancelarPedido):
         raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
 
 
+class ReenviarPedido(BaseModel):
+    contrato: str
+    pedido: str
+    executar: bool = False
+
+
+@app.post("/mov/reenviar-pedido")
+def mov_reenviar_pedido(p: ReenviarPedido):
+    """14/12/2026: "Enviar" do pedido Pendente cuja trava (vida ativa na origem) já saiu. Quem chama segura a vez."""
+    import pedido_pendencia
+    try:
+        return pedido_pendencia.reenviar(p.contrato.strip().upper(), p.pedido.strip(), p.executar)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}"[:300])
+
+
 class CorrigirNascimento(BaseModel):
     contrato: str
     pedido: str
