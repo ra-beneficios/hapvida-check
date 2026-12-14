@@ -2,6 +2,11 @@
 
 Uma entrada por publicação (`infra/deploy/publicar_hapvida_check.sh` no lifetools). Reverter: `--reverter <tag anterior>`.
 
+## hc-2026.12.14-1 (14/12/2026)
+- Rota `/mov/reenviar-pedido` (pedido_pendencia.reenviar): o "Enviar" (finish-typing) do pedido Pendente (1) cuja trava
+  de origem já saiu (320/141/156), sem mudar dado. Lido antes; ok só com a situação relida fora de 1/21/22; leitura que
+  falha = ok None; edition-lock solto se o Enviar não passar. Quem chama: vigia `inclusao.trava_origem` (a cada 2 min).
+
 ## hc-2026.12.11-1 — 11/12/2026 — motivo real do Premium pendente + autorização
 - André (11/12, aprendizados da Warmroom): `/mov/legado-situacao` lê "Movimentações Pendentes" (pr_BaixaPedidoPendente) quando há pedido 1 sem motivo: 373/201/499/145 por vida, com o pedido (controle) e o início. Casa por nome + CPF da família, só com candidato único.
 - `/legado/autorizar`: autoriza o processamento de UM pedido, em nome de quem aprovou (o pós-vendas aprova cada caso na tela do motor novo).
