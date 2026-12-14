@@ -23,10 +23,35 @@ API = exclusao_api.API
 LS = f"{API}/movements/life-screen/control-number"
 
 
+# 14/12/2026 (portal.uso: 166 logins em 3 h, um por leitura): cada leitura abria um navegador e fazia login (~20-60 s).
+# O login fica guardado por conta (a conta Marco é outra) e vale VALE_LOGIN_S; trocar de contrato é só o create-session.
+# Login recusado na troca (401/403): faz login de novo uma vez. Quem chama segura a vez (a mesma conta, uma rotina).
+VALE_LOGIN_S = 10 * 60
+_logins: dict = {}                                        # conta -> (auth, quando)
+
+
+def _conta(contrato: str) -> str:
+    import movimentacao_saude
+    return "marco" if contrato.upper() in movimentacao_saude.CONTRATOS_CONTA_MARCO else "cora"
+
+
 def _sessao(contrato: str) -> dict:
-    auth = exclusao_api._login(contrato)
-    censo_saude.criar_sessao_empresa(auth, contrato)      # sem isso a lista responde 400 "selecione o contrato"
-    return censo_saude._headers_http(auth)
+    import time
+    conta = _conta(contrato)
+    for tentativa in (1, 2):
+        guardado = _logins.get(conta)
+        if tentativa == 1 and guardado and time.monotonic() - guardado[1] < VALE_LOGIN_S:
+            auth = guardado[0]
+        else:
+            auth = exclusao_api._login(contrato)
+            _logins[conta] = (auth, time.monotonic())
+        try:
+            censo_saude.criar_sessao_empresa(auth, contrato)  # sem isso a lista responde 400 "selecione o contrato"
+            return censo_saude._headers_http(auth)
+        except httpx.HTTPStatusError as e:
+            _logins.pop(conta, None)
+            if tentativa == 2 or e.response.status_code not in (401, 403):
+                raise
 
 
 def _get(h: dict, url: str, **params) -> dict:
