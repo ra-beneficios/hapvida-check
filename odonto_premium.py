@@ -52,7 +52,9 @@ def conferir_sessao(sessao: dict) -> str:
     r = httpx.get(f"{LEGADO}SistemaMenu?pPessoa={p}&pNoCache={int(time.time() * 1000)}&pIdSessao={s}", timeout=60)
     # o menu traz "<li><b>Código: </b>2M2DX</li>" (04/11/2026)
     m = re.search(r"C[ÓOóo]DIGO:\s*(?:<[^>]+>\s*)*([0-9A-Z]{5})\b", r.text, re.I)
-    if r.status_code != 200 or "InclusaoContratoCpf" not in r.text or not m:
+    # 16/12/2026: o menu do S7HNK (EPC 13) não tem o link de inclusão e a sessão válida era recusada; vale o menu
+    # aberto (algum link do Sistema de Movimentação) + o código; quem inclui confere o link de inclusão em _titular
+    if r.status_code != 200 or not m or not re.search(r"webNewCadastroUsuario\.(InclusaoContratoCpf|CancelamentoContratoCodigo)", r.text):
         raise SessaoLegado("a sessão do Legado venceu ou não abriu o menu — faça o login de novo e cole a URL")
     return m.group(1)
 
@@ -77,7 +79,8 @@ def _login(page, cod: str, sessao: dict | None = None) -> str:
     page.wait_for_url(re.compile("pIdSessao="), timeout=30000)
     page.wait_for_timeout(2000)
     # 03/11/2026 (legado_captcha_premium): a URL de recusa também tem pIdSessao= — antes "entrava" e quebrava com 500
-    if "CAPTCHA" in page.content().upper() or "InclusaoContratoCpf" not in page.content():
+    if "CAPTCHA" in page.content().upper() or not re.search(
+            r"webNewCadastroUsuario\.(InclusaoContratoCpf|CancelamentoContratoCodigo)", page.content()):   # 16/12: S7HNK sem inclusão
         raise SessaoLegado(f"o login do Legado ({cod}) recusou a Cora (captcha): precisa da sessão colada na tela")
     return page.url
 
@@ -216,6 +219,8 @@ def _titular(page, menu: str, f: dict, html: Path) -> str:
     page.goto(menu)
     page.wait_for_load_state("networkidle")
     m = re.search(r"(webNewCadastroUsuario\.InclusaoContratoCpf\?[^'\"\s]+)", page.content())
+    if not m:      # 16/12/2026: menu sem a opção de inclusão (ex.: S7HNK) — erro claro em vez de AttributeError
+        raise RuntimeError("o menu do Legado deste contrato não tem a opção de inclusão (InclusaoContratoCpf)")
     page.goto(page.url.split("/pls/")[0] + "/pls/webhap/" + m.group(1).replace("&amp;", "&"))
     page.wait_for_load_state("networkidle")
     page.fill("input[name=pCpfTitular]", f["cpf"])
