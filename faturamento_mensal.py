@@ -25,7 +25,10 @@ pedidos numa execucao, coletados na seguinte (26 -> ultimo dia -> 04).
 
 Pausar os downloads: criar _status/FATURAMENTO_PAUSADO (so' roda a auditoria).
 
-Uso: python3 faturamento_mensal.py --modo=completo|faltantes [--competencia=OUT26]
+Uso: python3 faturamento_mensal.py --modo=completo|faltantes [--competencia=OUT26] [--diaria]
+
+18/12/2026 (André): conferência diária (cron 22h, --modo=faltantes --diaria): do dia 15 em diante mira a competência
+seguinte; um contrato e um relatório por vez.
 """
 import csv
 import io
@@ -1006,6 +1009,13 @@ def main() -> None:
     if modo not in ("completo", "faltantes"):
         sys.exit("uso: faturamento_mensal.py --modo=completo|faltantes [--competencia=OUT26]")
     comp = args.get("competencia") or competencia_padrao(date.today())
+    # 18/12/2026 (André, regra de fim de ano): conferência DIÁRIA de todos os contratos (Saúde e Odonto), baixando
+    # cada arquivo assim que a Hapvida liberar. Do dia 15 em diante já mira a competência seguinte (a fatura do mês
+    # que vem sai antes do dia 20). Sempre um contrato por vez e um relatório por contrato (nunca o "Completo" da mãe),
+    # para não segurar a conta da Cora na fila de relatórios da Hapvida.
+    if "--diaria" in sys.argv and not args.get("competencia"):
+        hoje = date.today()
+        comp = competencia_padrao(hoje.replace(day=20) if hoje.day >= 15 else hoje)
     so_auditoria = "--so-auditoria" in sys.argv
     if not so_auditoria and os.path.exists(os.path.join(BASE, "_status", "FATURAMENTO_PAUSADO")):
         log("FATURAMENTO_PAUSADO presente em _status/ - nada baixado (só auditoria).")
