@@ -49,6 +49,7 @@ import cadastro
 import censo_saude
 import enviar_documentos
 import legado_auto
+import nfse_nacional_aviso
 import padrao_faturamento as pf
 import scraper
 import secrets_store
@@ -942,11 +943,20 @@ def baixar_legado(legado: dict[str, str], assumidos: set[str], creds: dict, comp
     status: list[dict] = []
     for codigo in sorted(assumidos - enviados):
         try:
+            pasta = pasta_contrato(codigo, comp, legado[codigo])
             r = legado_auto.baixar_contrato(codigo, legado[codigo], creds[codigo], comp, mes, ano,
-                                            pasta_contrato(codigo, comp, legado[codigo]),
-                                            pf.PLANO_DA_MODALIDADE[mods[codigo]])
+                                            pasta, pf.PLANO_DA_MODALIDADE[mods[codigo]])
             avisos[codigo] = r["avisos"]
             status += r["status"]
+            # 18/12/2026 (André): NF na NFS-e Nacional -> e-mail da Cora ao responsável do contrato (cc André+Vinicios)
+            if r.get("nfse_nacional"):
+                try:
+                    linha = nfse_nacional_aviso.avisar(comp, codigo, legado[codigo], pasta, r["nfse_nacional"])
+                    if linha:
+                        log(linha)
+                except Exception as e:
+                    avisos[codigo].append(f"NFS-e Nacional: e-mail da Cora ao responsável falhou ({str(e)[:150]})")
+                    log(f"legado {codigo}: aviso NFS-e Nacional ERRO {e}")
         except Exception as e:
             avisos[codigo] = [f"Legado: {e}"]
             log(f"legado {codigo}: ERRO {e}")

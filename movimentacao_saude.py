@@ -36,6 +36,8 @@ from scraper import get_credentials
 
 LOGIN_URL = "https://portal-empresa.hapvidagndi.com.br"
 ESPERA_SESSAO_ASSENTAR_MS = 9000
+# Operadoras do seletor da tela de contratos, na ordem de busca (18/12/2026: APJ fica em "Hapvida").
+OPERADORAS_PORTAL = ("NDI", "HAPVIDA")
 
 
 def _localizar_e_entrar_no_contrato(page, codigo_contrato: str) -> None:
@@ -61,13 +63,18 @@ def _localizar_e_entrar_no_contrato(page, codigo_contrato: str) -> None:
     page.wait_for_load_state("networkidle", timeout=20000)
     page.wait_for_timeout(2000)
 
+    # 18/12/2026 (André): a APJ (Z8TUR, PR9XM, QX2M4) está no portal novo sob a operadora "Hapvida", não "NDI".
+    # Busca primeiro na NDI (a maioria) e, sem resultado, na Hapvida - vale para qualquer contrato novo assim.
     if page.locator("text=Selecione a operadora").count() > 0:
-        page.click("text=Selecione a operadora")
-        page.wait_for_timeout(1000)
-        page.click("text=NDI")
-        page.wait_for_timeout(1500)
-        page.click("text=Buscar")
-        page.wait_for_timeout(2500)
+        for operadora in OPERADORAS_PORTAL:
+            page.get_by_role("combobox").first.click()
+            page.wait_for_timeout(1000)
+            page.get_by_role("option", name=re.compile(rf"^{operadora}$", re.I)).click()
+            page.wait_for_timeout(1500)
+            page.click("text=Buscar")
+            page.wait_for_timeout(2500)
+            if empresa_info.get("legal"):
+                break
 
     if not empresa_info.get("legal"):
         raise RuntimeError(
