@@ -114,6 +114,7 @@ logar/navegar sozinha, mas e um portal PUBLICO da prefeitura (consulta sem
 senha), nao o sistema da Hapvida - nao viola a regra de nunca automatizar
 login do Hapvida.
 """
+import html
 import re
 from datetime import datetime
 
@@ -285,6 +286,8 @@ def parse_nota_fiscal_html(texto: str) -> list[dict]:
                 "valor": _num(valor),
                 "nfe_pnu": nfe_pnu,
                 "nfe_codigo_verificacao": nfe_verificacao,
+                # 18/12/2026: link da linha (vale só na sessão do login) - abre o diálogo da NFS-e Nacional
+                "nfe_href": html.unescape(href) if href else None,
             }
         )
     return linhas

@@ -173,6 +173,35 @@ def lista_notas(page, codigo: str, senha: str) -> list[dict]:
     return []
 
 
+_RE_CHAVE_NFSE = re.compile(r"Chave de acesso\*?:\s*([0-9A-Z]{50})")
+_RE_VALOR_NFSE = re.compile(r"Valor total da nota\*?:\s*([\d.]+,\d{2})")
+
+
+def nfse_nacional(page, codigo: str, senha: str, boletos: set[str]) -> dict[str, dict]:
+    """18/12/2026: desde DEZ26 o Legado emite a NF no Ambiente Nacional NFS-e (gov.br). A linha da tela de Nota
+    Fiscal vem com pnu_nfse e pcd_verificacao vazio; o link da linha abre o diálogo "Emissão NFS-e" com a chave de
+    acesso (50) e o link da consulta pública. O PDF fica atrás de hCaptcha no gov.br - o robô NÃO contorna: lê a
+    chave/valor/link e o responsável do contrato baixa (e-mail da Cora, nfse_nacional_aviso.py).
+    boleto -> {"numero", "chave", "valor", "link"}. O link da linha só vale na sessão deste login."""
+    out: dict[str, dict] = {}
+    for n in lista_notas(page, codigo, senha):
+        if n["boleto_numero"] not in boletos or not n.get("nfe_pnu") or not n.get("nfe_href"):
+            continue
+        page.goto(BASE_URL + n["nfe_href"], timeout=30000)
+        page.wait_for_load_state("networkidle")
+        texto = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page.content())))
+        chave = _RE_CHAVE_NFSE.search(texto)
+        if not chave:
+            continue
+        valor = _RE_VALOR_NFSE.search(texto)
+        out[n["boleto_numero"]] = {
+            "numero": n["nfe_pnu"], "chave": chave.group(1),
+            "valor": valor.group(1) if valor else f"{n['valor']:.2f}".replace(".", ","),
+            "link": f"https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave={chave.group(1)}",
+        }
+    return out
+
+
 _RE_LINK_TROCA = re.compile(r'<a id="[^"]+" _azstorage="(\d)" _ext="([^"]+)"_arquivo="[^"]*" _filename="([^"]+)" href="([^"]+)"')
 
 
@@ -308,7 +337,7 @@ def baixar_contrato(codigo: str, empresa: str, cred: dict, comp: str, mes: int, 
     separar - nada de boleto/NF e' gravado (aviso)."""
     senha = cred["senha"]
     cnpj = re.sub(r"\D", "", cred.get("cnpj") or "").zfill(14)
-    res = {"gravados": [], "avisos": [], "status": [], "copart": False}
+    res = {"gravados": [], "avisos": [], "status": [], "copart": False, "nfse_nacional": []}
 
     def etapa(nome, fn):
         ctx = browser.new_context(accept_downloads=True)
@@ -393,7 +422,8 @@ def baixar_contrato(codigo: str, empresa: str, cred: dict, comp: str, mes: int, 
                         res["avisos"].append(f"boleto {numero} ({p}) de {comp} não está em aberto no Bemobi (já pago?)")
                 res["status"] = linhas_status(codigo, empresa, notas, abertos)
 
-            # 3. NF de cada boleto do mes (DANFSe Fortaleza, consulta publica)
+            # 3. NF de cada boleto do mes (DANFSe Fortaleza, consulta publica; desde DEZ26 NFS-e Nacional)
+            nacional: dict[str, str] = {}
             for n in do_mes:
                 p = boleto_plano.get(n["boleto_numero"])
                 if not p or not precisa("NFE", p, "pdf"):
@@ -406,8 +436,22 @@ def baixar_contrato(codigo: str, empresa: str, cred: dict, comp: str, mes: int, 
                         res["gravados"].append(f"NFE_{p}")
                     except Exception as e:
                         res["avisos"].append(f"NF {n['nfe_pnu']}: DANFSe não veio de Fortaleza ({str(e)[:120]}) - prestador de outro município?")
+                elif n.get("nfe_pnu"):
+                    nacional[n["boleto_numero"]] = p      # NF emitida, NFS-e Nacional (sem código de verificação)
                 else:
                     res["avisos"].append(f"NF do boleto {n['boleto_numero']} ({p}) ainda não emitida pela Hapvida")
+            if nacional:
+                lidas = etapa("NF nacional", lambda pg: nfse_nacional(pg, codigo, senha, set(nacional))) or {}
+                for boleto, p in nacional.items():
+                    nf = lidas.get(boleto)
+                    if nf:
+                        res["nfse_nacional"].append({"boleto": boleto, "plano": p, **nf,
+                                                     "arquivo": pf.nome("NFE", p, codigo, comp, "pdf")})
+                        res["avisos"].append(f"NF {nf['numero']} ({p}) emitida na NFS-e Nacional - o responsável baixa"
+                                             f" pelo link (chave {nf['chave']}); PDF atrás de captcha no gov.br")
+                    else:
+                        res["avisos"].append(f"NF do boleto {boleto} ({p}) emitida na NFS-e Nacional, mas a chave não"
+                                             " foi lida na tela - abrir a NF no Legado")
 
             # 4. relatorios analiticos da competencia (mensal + copart)
             if arqs is not None:
