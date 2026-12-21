@@ -161,15 +161,11 @@ def montar_grupos(conn, comp):
     return sorted(finais, key=lambda g: g["cliente"]), st
 
 
-def tirar_enviados(g, enviados):
-    """Contrato já enviado nesta competência sai do grupo; o grupo segue só com o que falta (André 21/12/2026: em JAN27
-    a Saúde foi sem esperar o Odonto; quando o Premium sair, vai sozinho, sem reenviar a Saúde). None = nada a enviar."""
-    restantes = [c for c in g["codigos"] if c["codigo"] not in enviados]
-    if not restantes:
-        return None
-    if len(restantes) < len(g["codigos"]):
-        g = dict(g, codigos=restantes, chave="+".join(c["codigo"] for c in restantes))
-    return g
+def parte_enviada(g, enviados):
+    """Códigos do grupo já enviados nesta competência. Parte enviada e parte não = exceção pedida pelo André
+    (21/12/2026: Saúde de 6731T/F5T8L sem o Odonto em JAN27). O automático não manda o resto sozinho nem
+    reenvia o pacote: bloqueia e o resto sai só quando o André pedir (--codigos)."""
+    return sorted(c["codigo"] for c in g["codigos"] if c["codigo"] in enviados)
 
 
 def copart_do_mes(caminho, comp):
@@ -415,13 +411,16 @@ def main():
     token, enviados_rodada, bloqueados, venc_ref = None, [], [], None
     enviados_cod = set().union(*ja) if ja else set()
     for g in grupos:
-        resto = tirar_enviados(g, enviados_cod)
-        if resto is None:
+        parte = parte_enviada(g, enviados_cod)
+        if len(parte) == len(g["codigos"]):
             log(f"JÁ ENVIADO  {g['cliente'][:40]:40} {g['chave']}")
             continue
-        if resto["chave"] != g["chave"]:
-            log(f"PARTE JÁ ENVIADA {g['chave']}: segue só {resto['chave']}")
-            g = resto
+        if parte and not (so and so & set(g["chave"].split("+"))):
+            falta = f"parte já enviada nesta competência ({'+'.join(parte)}): o resto sai só a pedido do André"
+            bloqueados.append({"cliente": g["cliente"] + (f" - {g['unidade']}" if g["unidade"] else ""),
+                               "codigos": g["chave"], "faltas": [falta], "prontos": 0})
+            log(f"BLOQUEADO   {g['cliente'][:40]:40} {g['chave']} | {falta}")
+            continue
         anexos, meta, faltas, emails, venc = checar_grupo(conn, g, comp, st)
         envio, zip_aviso, nz = preparar_anexos(anexos, g["chave"], comp) if anexos else ([], "", None)
         tam = sum(len(c) for _, _, c in envio)
